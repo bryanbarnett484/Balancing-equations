@@ -1,0 +1,168 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Equation Balancer</title>
+<link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet" />
+<style>
+  body { background-color: #111827; color: #f9fafb; font-family: 'Inter', sans-serif; }
+  input { width: 3rem; text-align: right; background-color: #1f2937; border-radius: 0.5rem; padding: 0.25rem; color: #f9fafb; border: none; }
+  sub { font-size: 0.75em; }
+  .btn { padding: 0.5rem 0.9rem; border-radius: 0.5rem; cursor: pointer; }
+</style>
+</head>
+<body class="p-4">
+  <div class="max-w-4xl mx-auto">
+    <h1 class="text-2xl font-semibold mb-4">Equation Balancer</h1>
+    
+    <label for="difficulty" class="block mb-2">Select difficulty:</label>
+    <select id="difficulty" class="mb-4 p-1 rounded bg-gray-700 text-white">
+      <option value="Easy">Easy</option>
+      <option value="Medium">Medium</option>
+      <option value="Hard">Hard</option>
+      <option value="Redox">Redox</option>
+    </select>
+
+    <div id="equation" class="mb-4 text-lg"></div>
+
+    <div class="flex gap-2 mb-4">
+      <button id="check" class="btn bg-green-500 text-black">Check Answer</button>
+      <button id="hint" class="btn bg-yellow-500 text-black">Hint</button>
+      <button id="new" class="btn bg-blue-500 text-black">New Equation</button>
+    </div>
+
+    <div id="feedback" class="mt-2 text-sm"></div>
+    <div id="counts" class="mt-4 text-sm"></div>
+  </div>
+
+<script>
+const equations = [
+  { reactants: ["C2H6", "O2"], products: ["CO2", "H2O"], difficulty: "Easy" },
+  { reactants: ["H2", "O2"], products: ["H2O"], difficulty: "Easy" },
+  { reactants: ["N2", "H2"], products: ["NH3"], difficulty: "Easy" },
+  { reactants: ["Na2CO3", "HCl"], products: ["NaCl", "H2O", "CO2"], difficulty: "Medium" },
+  { reactants: ["Fe", "O2"], products: ["Fe2O3"], difficulty: "Medium" },
+  { reactants: ["KMnO4", "HCl"], products: ["KCl", "MnCl2", "H2O", "Cl2"], difficulty: "Hard" },
+  // Redox examples:
+  { reactants: ["Zn", "HCl"], products: ["ZnCl2", "H2"], difficulty: "Redox" },
+  { reactants: ["Fe2+", "Ce4+"], products: ["Fe3+", "Ce3+"], difficulty: "Redox" },
+  { reactants: ["MnO4-", "Fe2+", "H+"], products: ["Mn2+", "Fe3+", "H2O"], difficulty: "Redox" }
+];
+
+let current;
+let coeffs = [];
+
+function pickEquation(){
+  const diff = document.getElementById('difficulty').value;
+  const filtered = equations.filter(eq => eq.difficulty === diff);
+  current = filtered[Math.floor(Math.random()*filtered.length)];
+  coeffs = Array(current.reactants.length + current.products.length).fill(1);
+  renderEquation();
+}
+
+function renderFormula(f){
+  return f.replace(/(\d+)/g, '<sub>$1</sub>').replace(/([+-])/g, '<sup>$1</sup>');
+}
+
+function renderEquation(){
+  const eqDiv = document.getElementById('equation');
+  let html = '';
+  current.reactants.forEach((f,i)=>{
+    html += `<input data-idx="${i}" value="${coeffs[i]}"> ${renderFormula(f)}`;
+    if(i < current.reactants.length-1) html += ' + ';
+  });
+  html += ' → ';
+  current.products.forEach((f,i)=>{
+    let idx = current.reactants.length + i;
+    html += `<input data-idx="${idx}" value="${coeffs[idx]}"> ${renderFormula(f)}`;
+    if(i < current.products.length-1) html += ' + ';
+  });
+  eqDiv.innerHTML = html;
+  document.querySelectorAll('#equation input').forEach(inp=>{
+    inp.oninput = e => { coeffs[Number(e.target.dataset.idx)] = parseInt(e.target.value) || 0; updateCounts(); };
+  });
+  updateCounts();
+}
+
+function parseFormula(formula){
+  let i=0;
+  function parseGroup(){
+    let counts={};
+    while(i<formula.length){
+      if(formula[i]==='('){
+        i++; 
+        let inner=parseGroup(); 
+        if(formula[i]===')') i++;
+        let num=parseNum(); 
+        mult(counts, inner, num);
+      }
+      else if(formula[i]===')'){ break; }
+      else {
+        let el=parseElem(); 
+        let num=parseNum(); 
+        counts[el]=(counts[el]||0)+num;
+      }
+    }
+    return counts;
+  }
+  function parseElem(){ let e=formula[i++]; while(i<formula.length && /[a-z]/.test(formula[i])) e+=formula[i++]; return e; }
+  function parseNum(){ let s=''; while(i<formula.length && /[0-9]/.test(formula[i])) s+=formula[i++]; return s==''?1:parseInt(s); }
+  function mult(t,s,f){ for(let k in s) t[k]=(t[k]||0)+s[k]*f; }
+  return parseGroup();
+}
+
+function sideCounts(formulas, cfs){
+  let total={};
+  formulas.forEach((f,idx)=>{
+    let counts=parseFormula(f);
+    for(let el in counts) total[el]=(total[el]||0)+counts[el]*(cfs[idx]||0);
+  });
+  return total;
+}
+
+function updateCounts(){
+  let rCounts=sideCounts(current.reactants, coeffs.slice(0,current.reactants.length));
+  let pCounts=sideCounts(current.products, coeffs.slice(current.reactants.length));
+  let elements = Array.from(new Set([...Object.keys(rCounts),...Object.keys(pCounts)])).sort();
+  let html='';
+  elements.forEach(el=>{
+    let balanced = (rCounts[el]||0)===(pCounts[el]||0);
+    html += `<div class="${balanced?'text-green-400':'text-red-400'}">${el}: ${rCounts[el]||0} ⇢ ${pCounts[el]||0}</div>`;
+  });
+  document.getElementById('counts').innerHTML = html;
+}
+
+function checkAnswer(){
+  let rCounts=sideCounts(current.reactants, coeffs.slice(0,current.reactants.length));
+  let pCounts=sideCounts(current.products, coeffs.slice(current.reactants.length));
+  let allBalanced = Object.keys({...rCounts,...pCounts}).every(el => (rCounts[el]||0)===(pCounts[el]||0));
+  const feedback = document.getElementById('feedback');
+  if(allBalanced){
+    feedback.textContent = '✅ Correct! Nice job.';
+    feedback.classList.add('text-green-300');
+    setTimeout(() => feedback.classList.remove('text-green-300'), 2000);
+  } else {
+    feedback.textContent = '❌ Not balanced yet.';
+    feedback.classList.remove('text-green-300');
+  }
+}
+
+function hint(){
+  const diff = document.getElementById('difficulty').value;
+  let hintText = 'Hint: Start with the element that appears least often (or balance metals/polyatomic ions first).';
+  if(diff === 'Redox'){
+    hintText = 'Hint: Use half-reactions to balance electrons, then combine. Start by balancing atoms other than H and O.';
+  }
+  document.getElementById('feedback').textContent = hintText;
+}
+
+document.getElementById('check').onclick = checkAnswer;
+document.getElementById('hint').onclick = hint;
+document.getElementById('new').onclick = pickEquation;
+document.getElementById('difficulty').onchange = pickEquation;
+
+pickEquation();
+</script>
+</body>
+</html>
